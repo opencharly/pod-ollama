@@ -49,6 +49,18 @@ length currently available to the model`. 16384 fits that prompt with room for a
 conversation on a 16 GB card; a CPU-only or small-VRAM consumer that needs less can set
 it to `0` (Ollama's VRAM-derived choice), `8192`, or any explicit value in its env.
 
+## Disposable bed model cache
+
+`check-cachyos-ollama-pod` backs the `models` volume with the host bind
+`~/.cache/charly/check-models/ollama`, not a named volume. Disposable pod beds
+tear down with `charly remove <name> --purge`, which removes named volumes; a
+named model store would be downloaded again on every run and the bed would test
+a cold pull instead of cache reuse. The `ollama-cache-retained` check asserts
+that `/home/user/.ollama` is that bind and that the first model named in
+`OLLAMA_PULL_MODELS` is present and pullable; the mountinfo arm is the retention
+discriminator, the pull arm is a bounded liveness check. The inference check reads
+the same first model from `OLLAMA_PULL_MODELS` so neither check restates the list.
+
 ## Default models (`OLLAMA_PULL_MODELS`)
 
 The candy ships the MECHANISM, not a list. `OLLAMA_PULL_MODELS` is a

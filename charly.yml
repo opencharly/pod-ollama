@@ -476,6 +476,12 @@ check-cachyos-ollama-pod:
         disposable: true
         lifecycle: dev
         requires_shared: [nvidia-gpu]
+        # The model store is a RETAINED host bind, not a named volume. A disposable bed
+        # tears down with `charly remove --purge`, which removes named volumes; a cache
+        # volume must survive that or R10 tests a cold download instead of cache reuse.
+        # Same pattern as the pod-strata bed's retained `strata-data` bind.
+        volume:
+            - {name: models, type: bind, host: ~/.cache/charly/check-models/ollama, path: /home/user/.ollama}
         # NO OLLAMA_PULL_MODELS override: the deployed pod carries the BOX's four-model default, so
         # the bed pulls and proves exactly what ships. The list is read back from the runtime env
         # (below), never restated here — one canonical list (R2).
@@ -489,13 +495,18 @@ check-cachyos-ollama-pod:
               command: nvidia-smi -L
               stdout:
                 - contains: "NVIDIA"
-            - check: ollama runs a real generation pass — a tiny model answers a prompt (the first run pulls the model, hence the raised timeout)
+            - check: ollama runs a real generation pass with the first model the box declares
               id: ollama-gpu-inference
               context:
                 - runtime
               timeout: 5m
               exit_status: 0
-              command: ollama run qwen2.5:0.5b "What is 2+2? Reply with just the number."
+              command:
+                command: |
+                  model=$(printf '%s\n' "$OLLAMA_PULL_MODELS" | awk '{print $1}')
+                  [ -n "$model" ] || { echo "OLLAMA_PULL_MODELS is empty"; exit 1; }
+                  ollama run "$model" "What is 2+2? Reply with just the number."
+                in_container: true
             # The R7 discriminator for the box's default set: EVERY model the deployed env declares
             # must be in the store, put there by the SERVICE WRAPPER'S start-time pull — no step in
             # this plan pulls them. It goes RED on an image whose service still execs `ollama serve`
@@ -535,6 +546,41 @@ check-cachyos-ollama-pod:
                     if ollama list | awk 'NR>1 {print $1}' | grep -qxF "$m"; then echo "PRESENT $m"; else echo "MISSING $m"; exit 1; fi
                   done
                 in_container: true
+            # Cache-retention discriminator. The model store must be the RETAINED host bind:
+            # on a named volume the disposable teardown purges, a new run re-downloads and the
+            # mountinfo arm is red. The pull arm is a bounded LIVENESS check that the first
+            # declared model is present and pullable; the wrapper has already pulled the declared
+            # set, so it is not the retention discriminator (the mountinfo arm is).
+            - check: the model store is the retained host cache and the first declared model is present and pullable
+              id: ollama-cache-retained
+              context:
+                - runtime
+              timeout: 2m
+              exit_status: 0
+              command:
+                command: |
+                  model=$(printf '%s\n' "$OLLAMA_PULL_MODELS" | awk '{print $1}')
+                  [ -n "$model" ] || { echo "OLLAMA_PULL_MODELS is empty"; exit 1; }
+                  # Named liveness bound; the mountinfo arm above is the retention discriminator.
+                  cache_noop_max_seconds=20
+                  mountinfo=$(grep ' /home/user/.ollama ' /proc/self/mountinfo)
+                  echo "$mountinfo"
+                  case "$mountinfo" in
+                    *check-models/ollama*) ;;
+                    *) echo "the model store is not the retained check-models bind"; exit 1 ;;
+                  esac
+                  start=$(date +%s)
+                  if ! ollama pull "$model" >/tmp/ollama-cache-pull.log 2>&1; then
+                    cat /tmp/ollama-cache-pull.log
+                    exit 1
+                  fi
+                  dur=$(( $(date +%s) - start ))
+                  echo "pull_seconds=${dur} (liveness bound: ${cache_noop_max_seconds}s)"
+                  grep -q 'success' /tmp/ollama-cache-pull.log || { cat /tmp/ollama-cache-pull.log; exit 1; }
+                  [ "$dur" -le "$cache_noop_max_seconds" ] || { echo "the declared model pull took ${dur}s, above the ${cache_noop_max_seconds}s liveness bound"; exit 1; }
+                in_container: true
+              stdout:
+                - contains: "pull_seconds="
             - check: the model is resident on the GPU — ollama ps reports 100% GPU in the processor column, proving the CUDA backend executed the generation rather than CPU fallback
               id: ollama-gpu-resident
               context:
