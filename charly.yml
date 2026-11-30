@@ -103,6 +103,14 @@ ollama:
         env:
             OLLAMA_HOST: "0.0.0.0"
             OLLAMA_MODELS: "~/.ollama/models"
+            # OLLAMA_CONTEXT_LENGTH — the server-wide default context, inherited by every
+            # model and every client that does not send num_ctx. Ollama's unset default
+            # (0) derives a size from free VRAM and can pick 4k; a modern Open WebUI UI
+            # chat carries ~6.1k tokens of builtin-tool prompt before the user's message,
+            # so 4k rejects it with "the prompt is longer than the context length". 16384
+            # fits that prompt with room for a conversation on a 16 GB card. Set 0 to
+            # restore Ollama's VRAM-derived choice.
+            OLLAMA_CONTEXT_LENGTH: "16384"
             # OLLAMA_PULL_MODELS — the model ids this pod carries as its DEFAULTS, as a
             # space-separated list, pulled once at container start by the
             # `ollama-models` program below. EMPTY here on purpose: this candy is also
@@ -315,6 +323,19 @@ ollama:
               http:
                 http: http://127.0.0.1:${HOST_PORT:11434}/api/tags
                 status: 200
+            - check: the service exports the server-wide context default, so every model inherits OLLAMA_CONTEXT_LENGTH=16384
+              id: ollama-context-default
+              context:
+                - runtime
+              exit_status: 0
+              command:
+                command: |
+                  v=$(printenv OLLAMA_CONTEXT_LENGTH)
+                  echo "OLLAMA_CONTEXT_LENGTH=$v"
+                  [ "$v" = "16384" ]
+                in_container: true
+              stdout:
+                - contains: "OLLAMA_CONTEXT_LENGTH=16384"
             - check: the ollama CLI reports an "ollama version" string
               stdout:
                 - matches: "^ollama version"
