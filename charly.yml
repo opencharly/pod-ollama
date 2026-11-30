@@ -492,6 +492,17 @@ check-cachyos-ollama-pod:
         description: >-
             Sole proof the CachyOS GPU ollama-cdi LLM-server image composes and serves on the Arch CUDA base, that the packaged CUDA backend is present, that the compiled-in command:ollama plugin works end-to-end, AND that real inference runs on the passed-through NVIDIA GPU. Builds and deploys the ollama-cdi pod and runs the checks baked into the ollama, ollama-cuda and dbus candies — server HTTP/API liveness, binary/service/port/file probes, the CUDA backend library, and the host-side charly ollama help/version/list steps over the auto-allocated host port — plus the bed's own GPU-inference plan: nvidia-smi enumerates the card via CDI, a tiny model answers a prompt (a real generation pass), and `ollama ps` reports the model 100% GPU-resident (proving the CUDA backend executed it, not CPU fallback). The `requires_shared: [nvidia-gpu]` makes the arbiter flip the IOMMU group vfio→nvidia at deploy and back at teardown, so the pod reaches the card through CDI. On Arch the server comes from the split `ollama` package rather than the upstream tarball, so this bed is also the proof of that install path.
         plan:
+            - check: "the image's label carries the model store's sharing contract — `charly box inspect` reports sharing: shared for `models` (a pre-change image carries no sharing, so this FAILS without the change)"
+              id: ollama-models-shared
+              context:
+                - runtime
+              exit_status: 0
+              stdout:
+                - contains: charly-ollama-cdi-models
+                - contains: '"sharing": "shared"'
+              command:
+                in_container: false
+                command: ${CHARLY_BIN} box inspect ollama-cdi
             - check: the passed-through NVIDIA GPU is visible inside the container via CDI — nvidia-smi enumerates the card
               id: ollama-gpu-visible
               context:
