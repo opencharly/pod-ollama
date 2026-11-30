@@ -33,9 +33,21 @@ description: 'Ollama LLM server on port 11434 with model persistence; this candy
 |----------|-------|
 | `OLLAMA_HOST` | `0.0.0.0` |
 | `OLLAMA_MODELS` | `~/.ollama/models` |
+| `OLLAMA_CONTEXT_LENGTH` | `16384` — server-wide default context (see below) |
 | `OLLAMA_PULL_MODELS` | empty — a space-separated list of model ids the pod carries as its DEFAULTS |
 | `OLLAMA_GPU_MIN_FREE_MIB` | `512` — free VRAM the wrapper waits for before starting the server; `0` disables the gate |
 | `OLLAMA_GPU_WAIT_SECONDS` | `600` — the gate's deadline |
+
+## Default context (`OLLAMA_CONTEXT_LENGTH`)
+
+`OLLAMA_CONTEXT_LENGTH` is the server-wide default context, inherited by every model and
+by every client that does not send `num_ctx`. The candy sets it to `16384` rather than
+leaving Ollama's `0` (a size derived from free VRAM, which can pick 4k). A modern Open
+WebUI UI chat carries about 6.1k tokens of builtin-tool prompt before the user's message,
+so a 4k context rejects even a one-line chat with `the prompt is longer than the context
+length currently available to the model`. 16384 fits that prompt with room for a
+conversation on a 16 GB card; a CPU-only or small-VRAM consumer that needs less can set
+it to `0` (Ollama's VRAM-derived choice), `8192`, or any explicit value in its env.
 
 ## Default models (`OLLAMA_PULL_MODELS`)
 
