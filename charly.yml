@@ -137,8 +137,12 @@ ollama:
         port:
             - 11434
         volume:
+            # The model store is box-wide and shared (D-VOL-1): one directory per image box, mounted
+            # by every deployment of it — a pulled model is fetched once, not once per deployment or
+            # bed. The deploy places only the backing and the host (D-VOL-2).
             - name: models
               path: "~/.ollama"
+              sharing: shared
         alias:
             - name: ollama
               command: ollama
@@ -481,7 +485,7 @@ check-cachyos-ollama-pod:
         # volume must survive that or R10 tests a cold download instead of cache reuse.
         # Same pattern as the pod-strata bed's retained `strata-data` bind.
         volume:
-            - {name: models, type: bind, host: ~/.cache/charly/check-models/ollama, path: /home/user/.ollama}
+            - {name: models, type: bind, host: ~/.cache/charly/check-models/ollama}
         # NO OLLAMA_PULL_MODELS override: the deployed pod carries the BOX's four-model default, so
         # the bed pulls and proves exactly what ships. The list is read back from the runtime env
         # (below), never restated here — one canonical list (R2).
