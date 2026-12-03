@@ -66,8 +66,8 @@ ollama:
         require:
             # GPU-agnostic: the ollama binary auto-detects the GPU at runtime (CPU
             # fallback when none present), so CUDA is an IMAGE-level composition choice
-            # (the `ollama` image lists `cuda` explicitly), NOT a layer dependency.
-            # This lets CPU consumers (e.g. `openclaw-desktop` on cachyos) compose the
+            # (this repo's `ollama-cdi` box lists `layer-cuda` explicitly), NOT a layer dependency.
+            # This lets a CPU-only consumer compose the
             # layer without dragging the Fedora/NVIDIA `cuda` layer onto a pac base.
             - '@github.com/opencharly/layer-supervisord:v2026.314.0710'
         var:
@@ -114,10 +114,10 @@ ollama:
             # OLLAMA_PULL_MODELS — the model ids this pod carries as its DEFAULTS, as a
             # space-separated list, pulled once at container start by the
             # `ollama-models` program below. EMPTY here on purpose: this candy is also
-            # composed by CPU-only consumers (`openclaw-desktop` and friends), and a
+            # composable by CPU-only consumers, and a
             # default list at this layer would make every one of them start downloading
             # gigabytes. The list belongs one layer up — a GPU box sets it (the
-            # distro-cachyos `ollama-cdi` box does), and a deploy or a disposable bed
+            # `ollama-cdi` box in this repo does), and a deploy or a disposable bed
             # overrides it per run. The store is the persistent `models` volume, so a
             # pull happens once per host; `ollama pull` is idempotent, so later starts
             # are no-ops.
