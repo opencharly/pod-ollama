@@ -66,8 +66,7 @@ management CLI (`help` / `version` / `list`).
   entities (`ollama`, `ollama-layer`).
 - `.agents/skills/{ollama,ollama-layer}/SKILL.md` — the skill bodies, versioned with
   the candy they describe.
-- `.github/workflows/tag-on-merge.yml` — CalVer tag + `CHANGELOG/` on merge.
-- `CHANGELOG/` — per-Calver history.
+- `.github/workflows/tag-on-merge.yml` — the CalVer tag at every merge commit.
 - `README.md` — this user overview.
 
 ## Related
