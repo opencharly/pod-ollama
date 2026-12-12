@@ -9,29 +9,16 @@
 #  base as a NAMESPACED import at the project root (a namespace mounted by a
 #  discovered document does not resolve a box's own `base:`), and the pixi/aur
 #  builder vocabulary (a builder map does not cross a namespace boundary).
-defaults:
-    platform:
-        - linux/amd64
-    tag: auto
-    registry: ghcr.io/opencharly
-    build:
-        - pac
-    builder:
-        aur: arch.arch-builder
-        cargo: arch.arch-builder
-        npm: arch.arch-builder
-        pixi: arch.arch-builder
-    merge:
-        auto: false
-        max_mb: 128
+default:
+    image_registry: ghcr.io/opencharly
 import:
     # `ollama-rocm` bases on the CachyOS base directly.
-    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.331.0132'
+    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.343.1134'
     # The builder vocabulary the boxes route their pixi/npm/cargo/aur steps to.
-    - arch: '@github.com/opencharly/distro-arch:v2026.330.1808'
+    - arch: '@github.com/opencharly/distro-arch:v2026.345.2235'
     # The CDI POD base: a pod takes its GPU driver from the HOST through the CDI
     # spec, so its image bakes no driver user-space and carries no nvidia-ctk.
-    - podcdi: '@github.com/opencharly/pod-cdi:v2026.329.2115'
+    - podcdi: '@github.com/opencharly/pod-cdi:v2026.343.1106'
 discover:
     - path: box
       recursive: true
@@ -69,7 +56,7 @@ ollama:
             # (this repo's `ollama-cdi` box lists `layer-cuda` explicitly), NOT a layer dependency.
             # This lets a CPU-only consumer compose the
             # layer without dragging the Fedora/NVIDIA `cuda` layer onto a pac base.
-            - '@github.com/opencharly/layer-supervisord:v2026.314.0710'
+            - '@github.com/opencharly/layer-supervisord:v2026.338.0850'
         var:
             # Upstream Ollama release for the TARBALL path only — the distros that
             # package ollama let their package manager own the version.
@@ -134,15 +121,15 @@ ollama:
             OLLAMA_GPU_WAIT_SECONDS: "600"
         env_provide:
             OLLAMA_HOST: "http://{{.ContainerName}}:11434"
-        port:
-            - 11434
-        volume:
-            # The model store is box-wide and shared (D-VOL-1): one directory per image box, mounted
-            # by every deployment of it — a pulled model is fetched once, not once per deployment or
-            # bed. The deploy places only the backing and the host (D-VOL-2).
-            - name: models
-              path: "~/.ollama"
-              sharing: shared
+        provide:
+            endpoint:
+                port-11434: {port: 11434}
+        mount:
+            # The model store is reusable content, safe for concurrent writers, so the mount point
+            # takes `lease: shared`, and this candy's `default:` names it `ollama-models`: every
+            # deployment, instance and bed that mounts it shares one store, and a pulled model is
+            # fetched once (D-VOL-1, D-VOL-2). The local document places it (D-DOC-4).
+            models: {path: ~/.ollama, lease: shared}
         alias:
             - name: ollama
               command: ollama
@@ -449,6 +436,9 @@ ollama:
                   printf '%s\n' "$out" | grep -q "refusing to start the server"
                 in_container: true
             - agent-check: models pulled via `ollama pull` are stored under the ~/.ollama models volume and survive a service restart
+        default:
+            mount:
+                models: {name: ollama-models}
 
 ollama-skill:
     skill:
@@ -480,29 +470,15 @@ check-cachyos-ollama-pod:
         disposable: true
         lifecycle: dev
         requires_shared: [nvidia-gpu]
-        # The model store is a RETAINED host bind, not a named volume. A disposable bed
-        # tears down with `charly remove --purge`, which removes named volumes; a cache
-        # volume must survive that or R10 tests a cold download instead of cache reuse.
-        # Same pattern as the pod-strata bed's retained `strata-data` bind.
-        volume:
-            - {name: models, type: bind, host: ~/.cache/charly/check-models/ollama}
+        # The bed mounts the shared `ollama-models` store the candy's `default:` names. Removing
+        # the bed removes only its inner volume nodes (D-VOL-5), so the store and its pulled
+        # models outlive the bed, and a later run tests cache reuse, not a cold download.
         # NO OLLAMA_PULL_MODELS override: the deployed pod carries the BOX's four-model default, so
         # the bed pulls and proves exactly what ships. The list is read back from the runtime env
         # (below), never restated here — one canonical list (R2).
         description: >-
             Sole proof the CachyOS GPU ollama-cdi LLM-server image composes and serves on the Arch CUDA base, that the packaged CUDA backend is present, that the compiled-in command:ollama plugin works end-to-end, AND that real inference runs on the passed-through NVIDIA GPU. Builds and deploys the ollama-cdi pod and runs the checks baked into the ollama, ollama-cuda and dbus candies — server HTTP/API liveness, binary/service/port/file probes, the CUDA backend library, and the host-side charly ollama help/version/list steps over the auto-allocated host port — plus the bed's own GPU-inference plan: nvidia-smi enumerates the card via CDI, a tiny model answers a prompt (a real generation pass), and `ollama ps` reports the model 100% GPU-resident (proving the CUDA backend executed it, not CPU fallback). The `requires_shared: [nvidia-gpu]` makes the arbiter flip the IOMMU group vfio→nvidia at deploy and back at teardown, so the pod reaches the card through CDI. On Arch the server comes from the split `ollama` package rather than the upstream tarball, so this bed is also the proof of that install path.
         plan:
-            - check: "the box's RESOLVED volume contract carries the sharing — `charly box inspect` reports `charly-ollama-cdi-models` with sharing: shared for `models`, which is the declaration that writes the image's `ai.opencharly.volume` label (drop the layer's `sharing: shared` and this FAILS)"
-              id: ollama-models-shared
-              context:
-                - runtime
-              exit_status: 0
-              stdout:
-                - contains: charly-ollama-cdi-models
-                - contains: '"sharing": "shared"'
-              command:
-                in_container: false
-                command: ${CHARLY_BIN} box inspect ollama-cdi
             - check: the passed-through NVIDIA GPU is visible inside the container via CDI — nvidia-smi enumerates the card
               id: ollama-gpu-visible
               context:
@@ -561,12 +537,13 @@ check-cachyos-ollama-pod:
                     if ollama list | awk 'NR>1 {print $1}' | grep -qxF "$m"; then echo "PRESENT $m"; else echo "MISSING $m"; exit 1; fi
                   done
                 in_container: true
-            # Cache-retention discriminator. The model store must be the RETAINED host bind:
-            # on a named volume the disposable teardown purges, a new run re-downloads and the
-            # mountinfo arm is red. The pull arm is a bounded LIVENESS check that the first
-            # declared model is present and pullable; the wrapper has already pulled the declared
-            # set, so it is not the retention discriminator (the mountinfo arm is).
-            - check: the model store is the retained host cache and the first declared model is present and pullable
+            # Cache-retention discriminator. The model store must be the shared `ollama-models`
+            # store the candy's `default:` names, which outlives the bed (D-VOL-5): without the
+            # name the deployment mounts its own `<deployment>--models` store, a new run
+            # re-downloads, and the mountinfo arm is red. The pull arm is a bounded LIVENESS check
+            # that the first declared model is present and pullable; the wrapper has already pulled
+            # the declared set, so it is not the retention discriminator (the mountinfo arm is).
+            - check: the model store is the shared ollama-models store and the first declared model is present and pullable
               id: ollama-cache-retained
               context:
                 - runtime
@@ -581,8 +558,8 @@ check-cachyos-ollama-pod:
                   mountinfo=$(grep ' /home/user/.ollama ' /proc/self/mountinfo)
                   echo "$mountinfo"
                   case "$mountinfo" in
-                    *check-models/ollama*) ;;
-                    *) echo "the model store is not the retained check-models bind"; exit 1 ;;
+                    *"/volume/ollama-models "*) ;;
+                    *) echo "the model store is not the shared ollama-models store"; exit 1 ;;
                   esac
                   start=$(date +%s)
                   if ! ollama pull "$model" >/tmp/ollama-cache-pull.log 2>&1; then
@@ -612,6 +589,8 @@ check-cachyos-ollama-pod:
                 ollama ps
               stdout:
                 - contains: "100% GPU"
+        publish:
+            default: {}
 # check-cachyos-ollama-rocm-pod — the AMD sibling of check-cachyos-ollama-pod, and
 # the sole consumer that proves candy/ollama-rocm. Plain cachyos base (no NVIDIA),
 # so it also proves the base ollama candy composes without any GPU candy at all.
@@ -627,3 +606,5 @@ check-cachyos-ollama-rocm-pod:
         disposable: true
         lifecycle: dev
         description: Sole proof the CachyOS AMD ollama-rocm image composes on the plain CachyOS base and serves, and the sole consumer proving the ollama-rocm backend candy. Builds and deploys the ollama-rocm pod and runs the checks baked into the ollama, ollama-rocm and dbus candies — server HTTP/API liveness, binary/service/port/file probes, the ROCm/HIP backend library, and the host-side charly ollama help/version/list steps over the auto-allocated host port. Without an AMD card passed through the server runs CPU inference, so this bed proves the backend SHIPS, not that it executes on a GPU.
+        publish:
+            default: {}
