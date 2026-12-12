@@ -5,10 +5,18 @@ ollama-rocm:
         # HIP/HSA runtime (libamdhip64, libhsa-runtime64, libhipblas), so no
         # NVIDIA/CUDA base and no separate rocm candy are involved.
         base: cachyos.cachyos
+        merge:
+            auto: false
+            max_mb: 128
+        builder:
+            aur: arch.arch-builder
+            cargo: arch.arch-builder
+            npm: arch.arch-builder
+            pixi: arch.arch-builder
         platform:
             - linux/amd64
         candy:
-            - '@github.com/opencharly/layer-agent-forwarding:v2026.274.0608'
+            - '@github.com/opencharly/layer-agent-forwarding:v2026.338.1049'
             - ollama   # the candy THIS repo owns: the box proves the tree, not a pinned copy of itself
-            - '@github.com/opencharly/layer-ollama-rocm:v2026.320.1237'
-            - '@github.com/opencharly/pod-dbus:v2026.274.0648'
+            - '@github.com/opencharly/layer-ollama-rocm:v2026.338.0929'
+            - '@github.com/opencharly/pod-dbus:v2026.338.0839'
